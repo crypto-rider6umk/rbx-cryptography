@@ -36,10 +36,18 @@ end
 function Conversions.FromHex(Hex: string): buffer
 	local Length = #Hex
 	local Buffer = buffer.create(Length / 2)
-	for Index = 0, Length - 2, 2 do
+	local Leftover = Length % 8
+
+	for Index = 0, Length - Leftover - 1, 8 do
+		local HexChunk = string.sub(Hex, Index + 1, Index + 8)
+		local Value = tonumber(HexChunk, 16) :: number
+		buffer.writeu32(Buffer, Index / 2, bit32.byteswap(Value))
+	end
+
+	for Index = Length - Leftover, Length - 2, 2 do
 		buffer.writeu8(Buffer, Index / 2, tonumber(string.sub(Hex, Index + 1, Index + 2), 16) :: number)
 	end
-	
+
 	return Buffer
 end
 
