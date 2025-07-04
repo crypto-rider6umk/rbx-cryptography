@@ -22,9 +22,9 @@
 		local DerivedKey = KeyDeriver(Message, 32)
 --]=]
 
---!native
---!optimize 2
 --!strict
+--!optimize 2
+--!native
 
 local DWORD = 4
 local BLOCK_SIZE = 64
@@ -69,12 +69,20 @@ local function WriteCV(Target: buffer, Offset: number, Source: buffer)
 end
 
 local function ToHex(Buffer: buffer): string
-	local Hex = ""
-	for Index = 0, buffer.len(Buffer) - 1 do
-		Hex ..= string.format("%02x", buffer.readu8(Buffer, Index))
+	local Length = buffer.len(Buffer)
+	local Hex = buffer.create(Length * 2)
+
+	local Leftover = Length % 4
+
+	for Index = 0, Length - Leftover - 1, 4 do
+		buffer.writestring(Hex, Index * 2, string.format("%08x", bit32.byteswap(buffer.readu32(Buffer, Index))))
 	end
 
-	return Hex
+	for Index = Length - Leftover, Length - 1 do
+		buffer.writestring(Hex, Index * 2, string.format("%02x", buffer.readu8(Buffer, Index)))
+	end
+
+	return buffer.tostring(Hex)
 end
 
 local function CreateCVStack(): (buffer, number)
