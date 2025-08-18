@@ -23,7 +23,6 @@
 
 local SHA3 = {}
 
-local OUTPUT_BUFFER = buffer.create(64)
 local LOW_ROUND, HIGH_ROUND = buffer.create(96), buffer.create(96) do
 	local HighFactorKeccak = 0
 	local ShiftRegister = 29
@@ -222,7 +221,7 @@ local function ProcessSponge(Message: buffer, CapacityBits: number, OutputBytes:
 		PaddedLength += (RateBytes - Remainder)
 	end
 
-	local PaddedMessage: buffer = buffer.create(PaddedLength)
+	local PaddedMessage = buffer.create(PaddedLength)
 
 	if MessageLength > 0 then
 		buffer.copy(PaddedMessage, 0, Message, 0, MessageLength)
@@ -240,20 +239,21 @@ local function ProcessSponge(Message: buffer, CapacityBits: number, OutputBytes:
 
 	Keccak(LanesLow, LanesHigh, PaddedMessage, 0, PaddedLength, RateBytes)
 
-	local Output = if OutputBytes <= 64 then OUTPUT_BUFFER else buffer.create(OutputBytes)
-	local OutputOffset: number = 0
+	local Output = buffer.create(OutputBytes)
+	local OutputOffset = 0
 
+	local ZeroBuffer = buffer.create(RateBytes)
 	while OutputOffset < OutputBytes do
-		local BytesThisRound: number = math.min(RateBytes, OutputBytes - OutputOffset)
+		local BytesThisRound = math.min(RateBytes, OutputBytes - OutputOffset)
 
 		for ByteIndex = 0, BytesThisRound - 1 do
-			local AbsoluteIndex: number = OutputOffset + ByteIndex
+			local AbsoluteIndex = OutputOffset + ByteIndex
 			if AbsoluteIndex < OutputBytes then
-				local Lane: number = ByteIndex // 8
-				local ByteInLane: number = ByteIndex % 8
-				local LaneOffset: number = Lane * 4
+				local Lane = ByteIndex // 8
+				local ByteInLane = ByteIndex % 8
+				local LaneOffset = Lane * 4
 
-				local Value: number
+				local Value
 				if ByteInLane < 4 then
 					Value = bit32.extract(buffer.readu32(LanesLow, LaneOffset), ByteInLane * 8, 8)
 				else
@@ -266,7 +266,6 @@ local function ProcessSponge(Message: buffer, CapacityBits: number, OutputBytes:
 		OutputOffset += BytesThisRound
 
 		if OutputOffset < OutputBytes then
-			local ZeroBuffer = buffer.create(RateBytes)
 			Keccak(LanesLow, LanesHigh, ZeroBuffer, 0, RateBytes, RateBytes)
 		end
 	end
