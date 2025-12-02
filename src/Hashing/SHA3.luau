@@ -23,6 +23,20 @@
 
 local SHA3 = {}
 
+local ENCODE_LOOKUP = buffer.create(256 * 2) do
+	local HexChars = "0123456789abcdef"
+	for Byte = 0, 255 do
+		local HighNibble = bit32.rshift(Byte, 4)
+		local LowNibble = Byte % 16
+
+		local HighChar = string.byte(HexChars, HighNibble + 1)
+		local LowChar = string.byte(HexChars, LowNibble + 1)
+
+		local Combined = HighChar + bit32.lshift(LowChar, 8)
+		buffer.writeu16(ENCODE_LOOKUP, Byte * 2, Combined)
+	end
+end
+
 local LOW_ROUND, HIGH_ROUND = buffer.create(96), buffer.create(96) do
 	local HighFactorKeccak = 0
 	local ShiftRegister = 29
@@ -46,6 +60,9 @@ local LOW_ROUND, HIGH_ROUND = buffer.create(96), buffer.create(96) do
 		buffer.writeu32(LOW_ROUND, Index * 4, LowValue + HighValue * HighFactorKeccak)
 	end
 end
+
+local LANES_LOW = buffer.create(100)
+local LANES_HIGH = buffer.create(100)
 
 local function Keccak(LanesLow: buffer, LanesHigh: buffer, InputBuffer: buffer, Offset: number, Size: number, BlockSizeInBytes: number): ()
 	local QuadWordsQuantity = BlockSizeInBytes // 8
@@ -216,8 +233,11 @@ end
 
 local function ProcessSponge(Message: buffer, CapacityBits: number, OutputBytes: number, DomainSeparator: number): (string, buffer)
 	local RateBytes = (1600 - CapacityBits) // 8
-	local LanesLow = buffer.create(100)
-	local LanesHigh = buffer.create(100)
+	buffer.fill(LANES_LOW, 0, 0, 100)
+	buffer.fill(LANES_HIGH, 0, 0, 100)
+
+	local LanesLow = LANES_LOW
+	local LanesHigh  = LANES_HIGH
 
 	local MessageLength: number = buffer.len(Message)
 	local PaddedLength: number = MessageLength + 1
@@ -246,6 +266,13 @@ local function ProcessSponge(Message: buffer, CapacityBits: number, OutputBytes:
 	Keccak(LanesLow, LanesHigh, PaddedMessage, 0, PaddedLength, RateBytes)
 
 	local Output = buffer.create(OutputBytes)
+	local Length = buffer.len(Output)
+	local Hex = buffer.create(Length * 2)
+
+	local Lookup = ENCODE_LOOKUP
+
+	local Leftover = Length % 8
+	local HexCursor = 0
 	local OutputOffset = 0
 
 	local ZeroBuffer = buffer.create(RateBytes)
@@ -276,11 +303,34 @@ local function ProcessSponge(Message: buffer, CapacityBits: number, OutputBytes:
 		end
 	end
 
-	local Hex = buffer.create(OutputBytes * 2)
-	for Index = 0, OutputBytes - 1 do
-		buffer.writestring(Hex, Index * 2, string.format("%02x", buffer.readu8(Output, Index)))
+	for Index = 0, Length - Leftover - 1, 8 do
+		local Hex1 = buffer.readu16(Lookup, buffer.readu8(Output, Index) * 2)
+		local Hex2 = buffer.readu16(Lookup, buffer.readu8(Output, Index + 1) * 2)
+		local Hex3 = buffer.readu16(Lookup, buffer.readu8(Output, Index + 2) * 2)
+		local Hex4 = buffer.readu16(Lookup, buffer.readu8(Output, Index + 3) * 2)
+		local Hex5 = buffer.readu16(Lookup, buffer.readu8(Output, Index + 4) * 2)
+		local Hex6 = buffer.readu16(Lookup, buffer.readu8(Output, Index + 5) * 2)
+		local Hex7 = buffer.readu16(Lookup, buffer.readu8(Output, Index + 6) * 2)
+		local Hex8 = buffer.readu16(Lookup, buffer.readu8(Output, Index + 7) * 2)
+
+		buffer.writeu16(Hex, HexCursor, Hex1)
+		buffer.writeu16(Hex, HexCursor + 2, Hex2)
+		buffer.writeu16(Hex, HexCursor + 4, Hex3)
+		buffer.writeu16(Hex, HexCursor + 6, Hex4)
+		buffer.writeu16(Hex, HexCursor + 8, Hex5)
+		buffer.writeu16(Hex, HexCursor + 10, Hex6)
+		buffer.writeu16(Hex, HexCursor + 12, Hex7)
+		buffer.writeu16(Hex, HexCursor + 14, Hex8)
+
+		HexCursor += 16
 	end
 
+	for Index = Length - Leftover, Length - 1 do
+		local HexPair = buffer.readu16(Lookup, buffer.readu8(Output, Index) * 2)
+		buffer.writeu16(Hex, HexCursor, HexPair)
+		HexCursor += 2
+	end
+	
 	return buffer.tostring(Hex), Output
 end
 
